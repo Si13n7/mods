@@ -9,7 +9,7 @@ Allows you to adjust third-person perspective
 (TPP) camera offsets for any vehicle.
 
 Filename: init.lua
-Version: 2026-10-27, 17:30 UTC+01:00 (MEZ)
+Version: 2026-11-29, 09:25 UTC+01:00 (MEZ)
 
 Copyright (c) 2026, Roy Bock aka koryboc
 All rights reserved.
@@ -3833,13 +3833,13 @@ local function savePreset(name, preset, allowOverwrite, forceDefault)
 		log(LogLevels.WARN, 0x8515, Text.LOG_PSET_NOT_CHANGED, path, default.ID)
 
 		if not forceDefault then
-			local ok, err = os.remove(path)
+			local ok, err = pcall(os.remove, path)
 			if ok then
 				logF(DevLevels.ALERT, LogLevels.WARN, 0x8515, Text.LOG_PSET_DELETED, path)
 			else
 				logF(DevLevels.FULL, LogLevels.ERROR, 0x8515, Text.LOG_PSET_DEL_FAIL, path, err)
 			end
-			return ok and setPresetEntry(name)
+			return ok == true and setPresetEntry(name)
 		end
 
 		return false
@@ -4580,7 +4580,7 @@ local function saveEditorPreset(key, flux, finale, tasks, status)
 		tasks.Rename = false
 		local path = getPresetFilePath(finale.Name, status)
 		if fileExists(path) then
-			local ok, err = isStringValid(path) and os.remove(path) or false, nil
+			local ok, err = isStringValid(path) and pcall(os.remove, path) or false, nil
 			if not ok then
 				logF(DevLevels.FULL, LogLevels.ERROR, 0xebb8, Text.LOG_PSET_DEL_FAIL, finale.Name, flux.Name, err)
 			end
@@ -5624,7 +5624,7 @@ local function openFileExplorerWindow(scale, isOpening, x, y, width, height, max
 			if addPopupWithButtons(fileName, format(Text.GUI_PSET_EXPL_DEL_POP, path), scale, Colors.GARNET) == 1 then
 				if not folder then return end
 
-				local ok, err = os.remove(path)
+				local ok, err = pcall(os.remove, path)
 				if ok then
 					for n in pairs(editor.bundles) do
 						local parts = split(n, "*")
