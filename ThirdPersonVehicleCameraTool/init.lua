@@ -9,7 +9,7 @@ Allows you to adjust third-person perspective
 (TPP) camera offsets for any vehicle.
 
 Filename: init.lua
-Version: 2026-11-29, 09:25 UTC+01:00 (MEZ)
+Version: 2026-12-17, 17:22 UTC+01:00 (MEZ)
 
 Copyright (c) 2026, Roy Bock aka koryboc
 All rights reserved.
@@ -6317,10 +6317,14 @@ registerForEvent("onDraw", function()
 	end
 
 	--Main window begins.
+	local scale = ImGui.GetFontSize() / 18
+
 	local flags = gui.isValidating and ImGuiWindowFlags.None or ImGuiWindowFlags.AlwaysAutoResize
 	if not gui.isOverlayOpen then
 		flags = bor(flags, ImGuiWindowFlags.NoCollapse, ImGuiWindowFlags.NoInputs)
 	end
+
+	ImGui.SetNextWindowSizeConstraints(256 * scale, 198 * scale, math.huge, math.huge)
 	if not ImGui.Begin(Text.GUI_TITLE, flags) then
 		popColors(pushedColors)
 		return
@@ -6355,7 +6359,6 @@ registerForEvent("onDraw", function()
 	end
 
 	--Computes scaled layout values.
-	local scale = ImGui.GetFontSize() / 18
 	local contentMinWidth = floor(240 * scale)
 	local buttonWidth = floor(192 * scale)
 	local buttonHeight = floor(24 * scale)
