@@ -13,7 +13,7 @@ are already provided by Lua or CET and exist
 only for documentation and coding convenience.
 
 Filename: api.lua
-Version: 2026-07-29, 21:23 UTC+01:00 (MEZ)
+Version: 2026-12-19, 18:51 UTC+01:00 (MEZ)
 
 Copyright (c) 2026, Roy Bock aka koryboc
 All rights reserved.
@@ -191,7 +191,7 @@ json = json
 
 ---Provides access to game data stored in the database, including camera offsets and various other game settings.
 ---@class TweakDB
----@field GetFlat fun(self: TweakDB, key: string): any? # Retrieves a value from the database based on the provided key.
+---@field GetFlat fun(self: TweakDB, key: string|TDBID): any? # Retrieves a value from the database based on the provided key or TweakDB ID.
 ---@field SetFlat fun(self: TweakDB, key: string, value: any) # Sets or modifies a value in the database for the specified key.
 ---@field SetFlatNoUpdate fun(self: TweakDB, key: string, value: any) # Sets or modifies a value in the database without applying it immediately. Useful when updating multiple values at once.
 ---@field Update fun(self: TweakDB, key: string) # Applies the pending change for the specified key that was set with `SetFlatNoUpdate`.
@@ -202,6 +202,12 @@ TweakDB = TweakDB
 ---@field hash integer # The hash number.
 ---@field ToStringDEBUG fun(id: TDBID): string? # Converts a TDBID to a readable string, typically starting with a namespace like "Vehicle.".
 TDBID = TDBID
+
+---Creates TweakDB IDs by hashing names, independent of CET's name lookup.
+---@class TweakDBID
+---@field new fun(name: string): TDBID # Creates a TweakDB ID from a full name like "Vehicle.v_sport1_quadra_turbo".
+---@field new fun(base: TDBID, suffix: string): TDBID # Creates a TweakDB ID by appending a suffix like ".entityTemplatePath" to an existing ID without needing its name.
+TweakDBID = TweakDBID
 
 ---Provides access to system-level requests and information.
 ---@class SystemRequestsHandler

@@ -9,7 +9,7 @@ Allows you to adjust third-person perspective
 (TPP) camera offsets for any vehicle.
 
 Filename: init.lua
-Version: 2026-12-17, 17:22 UTC+01:00 (MEZ)
+Version: 2026-12-19, 18:51 UTC+01:00 (MEZ)
 
 Copyright (c) 2026, Roy Bock aka koryboc
 All rights reserved.
@@ -2459,23 +2459,72 @@ local function getVanillaVehicleCount()
 	return setCache(0x0a00, isVersionAtMost(state.gameVersion, "2.21") and 85 or 105, true)
 end
 
+---Returns the TweakDB name of the given ID, or nil if CET only knows its hash.
+---After game updates, CET may temporarily return placeholders like `<TDBID:6D61A298:14>` instead of names.
+---@param tid TDBID # The TweakDB ID to resolve.
+---@return string? # The resolved name, or nil if unresolvable.
+local function tdbidToString(tid)
+	local str = tid and TDBID.ToStringDEBUG(tid) ---@cast str string
+	if not isStringValid(str) or startsWith(str, "<TDBID:") then return nil end
+	return str
+end
+
+---Retrieves all appearance entries for a given vehicle record.
+---Note: On the first call after starting a new CET session, the returned data may be nil.
+---This appears to be caused by delayed (lazy) loading of vehicle appearance data or a CET-related issue.
+---It is essential to verify the returned data to ensure all expected appearances have been successfully loaded.
+---@param tid TDBID # The TweakDB ID of the vehicle record.
+---@return VehicleAppearance[]? # A list of appearance entries if available, which may initially be incomplete or empty if the data is not yet fully loaded.
+local function getVehicleApperances(tid)
+	local hash = tid and tid.hash
+	if not hash then
+		logIf(DevLevels.FULL, LogLevels.ERROR, 0x8d0c, Text.LOG_ARG_INVALID)
+		return nil
+	end
+
+	local cache = getCache(0x2bce) or {}
+	if cache[hash] then return cache[hash] end
+
+	local path = TweakDB:GetFlat(TweakDBID.new(tid, ".entityTemplatePath"))
+	local depot = path and Game.GetResourceDepot()
+	local loader = depot and depot:LoadResource(path)
+	local resource = loader and loader:GetResource()
+	if not resource then return nil end
+
+	local result = resource.appearances
+	cache[hash] = result
+	setCache(0x2bce, cache)
+	return result
+end
+
 ---Finds the name (including `Vehicle.` prefix) of a vehicle based on its TweakDB ID.
+---If CET cannot resolve the name, `Vehicle.<appearance>` candidates are matched against the hash.
 ---@param tid TDBID # The TweakDB ID of the vehicle to look up.
+---@param ... string? # Optional appearance names to try first (e.g., the current appearance).
 ---@return string? # The vehicle name if found and valid, otherwise nil.
-local function findVehicleName(tid)
+local function findVehicleName(tid, ...)
 	local hash = tid and tid.hash
 	if not hash then return nil end
 
 	local cache = getCache(0xaad0) or {}
 	if cache[hash] then return cache[hash] end
 
-	local result = TDBID.ToStringDEBUG(tid)
+	local result = tdbidToString(tid)
 	if not result then
-		local vehicles = getPlayerVehicles()
-		for _, v in ipairs(vehicles) do
-			if v.hash == hash then
-				result = TDBID.ToStringDEBUG(v)
-				break
+		local function matches(app)
+			local name = isStringValid(app) and "Vehicle." .. app
+			return name and TweakDBID.new(name) == tid and name or nil
+		end
+
+		for i = 1, select("#", ...) do
+			result = matches(select(i, ...))
+			if result then break end
+		end
+
+		if not result then
+			for _, raw in ipairs(getVehicleApperances(tid) or {}) do
+				result = raw and raw.name and matches(Game.NameToString(raw.name))
+				if result then break end
 			end
 		end
 	end
@@ -2483,34 +2532,6 @@ local function findVehicleName(tid)
 
 	cache[hash] = result
 	setCache(0xaad0, cache)
-	return result
-end
-
----Retrieves all appearance entries for a given vehicle name.
----Note: On the first call after starting a new CET session, the returned data may be nil.
----This appears to be caused by delayed (lazy) loading of vehicle appearance data or a CET-related issue.
----It is essential to verify the returned data to ensure all expected appearances have been successfully loaded.
----@param name string # The vehicle name identifier.
----@return VehicleAppearance[]? # A list of appearance entries if available, which may initially be incomplete or empty if the data is not yet fully loaded.
-local function getVehicleApperances(name)
-	if not isStringValid(name) then
-		logIf(DevLevels.FULL, LogLevels.ERROR, 0x8d0c, Text.LOG_ARG_INVALID)
-		return nil
-	end
-
-	local cache = getCache(0x2bce) or {}
-	if cache[name] then return cache[name] end
-
-	local key = format("Vehicle.%s.entityTemplatePath", name)
-	local path = TweakDB:GetFlat(key)
-	local depot = path and Game.GetResourceDepot()
-	local loader = depot and depot:LoadResource(path)
-	local resource = loader and loader:GetResource()
-	if not resource then return nil end
-
-	local result = resource.appearances
-	cache[name] = result
-	setCache(0x2bce, cache)
 	return result
 end
 
@@ -2538,14 +2559,17 @@ local function getAllUniqueVehicleIdentifiers(customOnly)
 	local result = {}
 	local amount = 0
 	for i = start, length do
-		local name = TDBID.ToStringDEBUG(vehicles[i])
+		local tid = vehicles[i]
+		local apps = getVehicleApperances(tid)
+		local name = findVehicleName(tid)
 		name = name and name:gsub("^Vehicle%.", "")
-		if not name or result[name] then goto continue end
+		if name then
+			if result[name] then goto continue end
 
-		result[name] = true
-		amount = amount + 1
+			result[name] = true
+			amount = amount + 1
+		end
 
-		local apps = getVehicleApperances(name)
 		if not apps then goto continue end
 
 		for _, raw in ipairs(apps) do
@@ -2650,6 +2674,27 @@ local function getVehicleStatus()
 	return setCache(0xddf2, r)
 end
 
+---Builds a map of camera preset key hashes to their names from all known preset camera IDs.
+---Used when CET cannot resolve camera record names on its own.
+---@return table<integer, string> # A map from TweakDB hash to keys like `Camera.VehicleTPP_<ID>_<Level>`.
+local function getCameraKeyCandidates()
+	local result = {}
+	local seen = {}
+	for _, p in pairs(presets.collection) do
+		local id = p.ID
+		if not isString(id) or seen[id] then goto continue end ---@cast id string
+
+		seen[id] = true
+		for _, lvl in ipairs(CameraData.Levels) do
+			local name = format("Camera.VehicleTPP_%s_%s", id, lvl)
+			result[TweakDBID.new(name).hash] = name
+		end
+
+		::continue::
+	end
+	return result
+end
+
 ---Retrieves the list of third-person camera preset keys for the mounted vehicle.
 ---Each key is in the form "Camera.VehicleTPP_<CameraID>_<Level>".
 ---@return string[]? # Array of camera preset keys, or nil if not found.
@@ -2664,18 +2709,17 @@ local function getVehicleCameraKeys()
 		return nil
 	end
 
-	local vname = findVehicleName(vid)
-	if not vname then
-		logIf(DevLevels.ALERT, LogLevels.ERROR, 0xe98c, Text.LOG_VEH_REC_NAME_MISS)
-		return nil
-	end
-
-	local record = TweakDB:GetFlat(vname .. ".tppCameraPresets")
+	local record = TweakDB:GetFlat(TweakDBID.new(vid, ".tppCameraPresets"))
 	if not isTable(record) then return nil end ---@cast record table
 
+	local candidates
 	local list = {}
 	for _, v in ipairs(record) do
-		local name = TDBID.ToStringDEBUG(v)
+		local name = tdbidToString(v)
+		if not name then
+			candidates = candidates or getCameraKeyCandidates()
+			name = candidates[v.hash]
+		end
 		if not name then goto continue end
 
 		insert(list, name)
@@ -2817,10 +2861,13 @@ local function getVehicleName()
 	if isString(cache) then return cache end
 
 	local veh = getMountedVehicle()
-	local tid = veh and veh:GetTDBID()
+	if not veh then return nil end
+
+	local tid = veh:GetTDBID()
 	if not tid then return nil end
 
-	local str = findVehicleName(tid)
+	local cname = veh:GetCurrentAppearanceName()
+	local str = findVehicleName(tid, cname and Game.NameToString(cname))
 	return str and setCache(0x3ae2, str:gsub("^Vehicle%.", "")) or nil
 end
 
@@ -3163,9 +3210,8 @@ local function resetCustomDefaultParams(key)
 
 	local veh = getMountedVehicle()
 	local vtid = veh and veh:GetTDBID()
-	local vname = vtid and TDBID.ToStringDEBUG(vtid)
-	local cptid = vname and TweakDB:GetFlat(vname .. ".tppCameraParams")
-	local section = cptid and TDBID.ToStringDEBUG(cptid)
+	local cptid = vtid and TweakDB:GetFlat(TweakDBID.new(vtid, ".tppCameraParams"))
+	local section = cptid and tdbidToString(cptid)
 	if not section then return end
 
 	local sIdx = contains(section, "_2w_") and 2 or 1
